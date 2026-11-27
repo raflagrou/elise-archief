@@ -1,0 +1,34 @@
+VERSIE 4 INSTALLEREN - CLOUDFLARE PAGES + R2 + D1
+
+1. Maak in Cloudflare R2 een bucket: elise-archief-media
+2. Maak in Cloudflare D1 een database: elise-archief-db
+3. Open de D1 Console en voer de volledige inhoud van schema.sql uit.
+4. Open Workers & Pages > jouw Pages-project > Settings > Bindings.
+5. Voeg R2 binding toe:
+   Variable name: MEDIA
+   Bucket: elise-archief-media
+6. Voeg D1 binding toe:
+   Variable name: DB
+   Database: elise-archief-db
+7. Voeg een secret/environment variable toe:
+   Naam: ADMIN_TOKEN
+   Waarde: een zelfgekozen sterk wachtwoord van minimaal 20 tekens.
+8. Redeploy de site.
+
+DEPLOYMENT
+Deze versie bevat een functions-map. Cloudflare Pages Functions werken niet via een loutere statische drag-and-drop deployment. Gebruik GitHub/GitLab-integratie of Wrangler.
+
+Git-koppeling:
+- Build command: leeg
+- Build output directory: /
+- Root directory: /
+
+GEBRUIK
+- Open Beheer en meld aan met ADMIN_TOKEN.
+- Upload een affiche, foto, video of document.
+- Extern zichtbaar aangevinkt: publiek zichtbaar.
+- Affiche: automatisch op de tegel en productiepagina.
+- Foto/video/document: automatisch bij de geselecteerde productie.
+
+LIMIET
+Het formulier accepteert maximaal 100 MB per upload. Voor grotere video's is multipart upload nodig.
