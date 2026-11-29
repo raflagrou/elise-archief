@@ -1,26 +1,15 @@
-export async function onRequestGet({ params, request, env }) {
-  const row = await env.DB.prepare(`SELECT object_key, content_type, file_name, external FROM media WHERE id = ?`).bind(params.id).first();
-  if (!row) return new Response("Niet gevonden", { status: 404 });
-  const authorization = request.headers.get("authorization") || "";
-  const isAdmin = env.ADMIN_TOKEN && authorization === `Bearer ${env.ADMIN_TOKEN}`;
-  if (!row.external && !isAdmin) return new Response("Niet gemachtigd", { status: 401 });
-  const rangeHeader = request.headers.get("Range");
-  const objectMeta = await env.MEDIA.head(row.object_key);
-  if (!objectMeta) return new Response("Bestand niet gevonden", { status: 404 });
-  const size = objectMeta.size;
-  if (rangeHeader) {
-    const match = rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
-    if (!match) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    const start = Number(match[1]); let end = match[2] ? Number(match[2]) : size - 1; if (end >= size) end = size - 1;
-    if (start < 0 || start >= size || end < start) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    const length = end - start + 1;
-    const object = await env.MEDIA.get(row.object_key, { range: { offset: start, length } });
-    if (!object) return new Response("Bestand niet gevonden", { status: 404 });
-    const headers = new Headers();
-    headers.set("Content-Type", row.content_type || "application/octet-stream"); headers.set("Content-Length", String(length)); headers.set("Content-Range", `bytes ${start}-${end}/${size}`); headers.set("Accept-Ranges", "bytes"); headers.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`); headers.set("Cache-Control", "private, no-transform");
-    return new Response(object.body, { status: 206, headers });
-  }
-  const object = await env.MEDIA.get(row.object_key); if (!object) return new Response("Bestand niet gevonden", { status: 404 });
-  const headers = new Headers(); headers.set("Content-Type", row.content_type || "application/octet-stream"); headers.set("Content-Length", String(size)); headers.set("Accept-Ranges", "bytes"); headers.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`); headers.set("Cache-Control", "private, no-transform");
-  return new Response(object.body, { status: 200, headers });
+function isHeic(row){const t=String(row.content_type||'').toLowerCase(),n=String(row.file_name||'').toLowerCase();return t==='image/heic'||t==='image/heif'||n.endsWith('.heic')||n.endsWith('.heif')}
+export async function onRequestGet({params,request,env}){
+ const row=await env.DB.prepare('SELECT object_key,content_type,file_name,external FROM media WHERE id=?').bind(params.id).first();if(!row)return new Response('Niet gevonden',{status:404});
+ const auth=request.headers.get('authorization')||'',isAdmin=env.ADMIN_TOKEN&&auth===`Bearer ${env.ADMIN_TOKEN}`;if(!row.external&&!isAdmin)return new Response('Niet gemachtigd',{status:401});
+ const url=new URL(request.url);
+ if(isHeic(row)&&url.searchParams.get('original')!=='1'){
+  if(!env.IMAGES)return new Response('Images-binding IMAGES ontbreekt',{status:500});
+  const source=await env.MEDIA.get(row.object_key);if(!source)return new Response('Bestand niet gevonden',{status:404});
+  if(source.size>20*1024*1024)return new Response('HEIC groter dan 20 MB: online conversie niet mogelijk',{status:413});
+  try{const output=await env.IMAGES.input(source.body).transform({fit:'scale-down',width:2400}).output({format:'image/jpeg',quality:85});return output.response({headers:{'Cache-Control':'public, max-age=86400, stale-while-revalidate=604800','Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(row.file_name.replace(/\.(heic|heif)$/i,'.jpg'))}`}})}catch(e){return new Response(`HEIC-conversie mislukt: ${e.message||'onbekende fout'}`,{status:500})}
+ }
+ const rangeHeader=request.headers.get('Range'),meta=await env.MEDIA.head(row.object_key);if(!meta)return new Response('Bestand niet gevonden',{status:404});const size=meta.size;
+ if(rangeHeader){const match=rangeHeader.match(/^bytes=(\d+)-(\d*)$/);if(!match)return new Response(null,{status:416,headers:{'Content-Range':`bytes */${size}`}});const start=Number(match[1]);let end=match[2]?Number(match[2]):size-1;if(end>=size)end=size-1;if(start<0||start>=size||end<start)return new Response(null,{status:416,headers:{'Content-Range':`bytes */${size}`}});const length=end-start+1,object=await env.MEDIA.get(row.object_key,{range:{offset:start,length}});if(!object)return new Response('Bestand niet gevonden',{status:404});const h=new Headers({'Content-Type':row.content_type||'application/octet-stream','Content-Length':String(length),'Content-Range':`bytes ${start}-${end}/${size}`,'Accept-Ranges':'bytes','Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`,'Cache-Control':'private, no-transform'});return new Response(object.body,{status:206,headers:h})}
+ const object=await env.MEDIA.get(row.object_key);if(!object)return new Response('Bestand niet gevonden',{status:404});const h=new Headers({'Content-Type':row.content_type||'application/octet-stream','Content-Length':String(size),'Accept-Ranges':'bytes','Content-Disposition':url.searchParams.get('original')==='1'?`attachment; filename*=UTF-8''${encodeURIComponent(row.file_name)}`:`inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`,'Cache-Control':'private, no-transform'});return new Response(object.body,{status:200,headers:h})
 }
