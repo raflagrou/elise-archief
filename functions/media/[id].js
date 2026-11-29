@@ -22,104 +22,166 @@ export async function onRequestGet({ params, request, env }) {
   }
 
   const rangeHeader = request.headers.get("Range");
+  const objectMeta = await env.MEDIA.head(row.object_key);
 
-  let object;
+  if (!objectMeta) {
+    return new Response("Bestand niet gevonden", { status: 404 });
+  }
 
+  const size = objectMeta.size;
+
+  //
+  // RANGE REQUEST - nodig voor video
+  //
   if (rangeHeader) {
-    const match = rangeHeader.match(/bytes=(\\d*)-(\\d*)/);
+    const match = rangeHeader.match(
+      /^bytes=(\d+)-(\d*)$/
+    );
 
     if (!match) {
-      return new Response("Ongeldige range", { status: 416 });
-    }
-
-    const meta = await env.MEDIA.head(row.object_key);
-
-    if (!meta) {
-      return new Response("Bestand niet gevonden", { status: 404 });
-    }
-
-    const size = meta.size;
-    const start = match[1] ? parseInt(match[1], 10) : 0;
-    const end = match[2]
-      ? Math.min(parseInt(match[2], 10), size - 1)
-      : size - 1;
-
-    if (start >= size || start > end) {
       return new Response(null, {
         status: 416,
         headers: {
-          "Content-Range": `bytes */${size}`,
-        },
+          "Content-Range": `bytes */${size}`
+        }
       });
     }
 
-    object = await env.MEDIA.get(row.object_key, {
-      range: {
-        offset: start,
-        length: end - start + 1,
-      },
-    });
+    const start = Number(match[1]);
+
+    let end = match[2]
+      ? Number(match[2])
+      : size - 1;
+
+    if (end >= size) {
+      end = size - 1;
+    }
+
+    if (
+      start < 0 ||
+      start >= size ||
+      end < start
+    ) {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${size}`
+        }
+      });
+    }
+
+    const length = end - start + 1;
+
+    const object = await env.MEDIA.get(
+      row.object_key,
+      {
+        range: {
+          offset: start,
+          length: length
+        }
+      }
+    );
 
     if (!object) {
-      return new Response("Bestand niet gevonden", { status: 404 });
+      return new Response(
+        "Bestand niet gevonden",
+        { status: 404 }
+      );
     }
 
     const headers = new Headers();
 
-    object.writeHttpMetadata(headers);
-
     headers.set(
       "Content-Type",
-      row.content_type || "application/octet-stream"
+      row.content_type ||
+        "application/octet-stream"
     );
 
-    headers.set("Accept-Ranges", "bytes");
+    headers.set(
+      "Content-Length",
+      String(length)
+    );
+
     headers.set(
       "Content-Range",
       `bytes ${start}-${end}/${size}`
     );
+
     headers.set(
-      "Content-Length",
-      String(end - start + 1)
+      "Accept-Ranges",
+      "bytes"
     );
-    headers.set("ETag", object.httpEtag);
+
     headers.set(
       "Content-Disposition",
-      `inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`
+      `inline; filename*=UTF-8''${encodeURIComponent(
+        row.file_name
+      )}`
     );
 
-    return new Response(object.body, {
-      status: 206,
-      headers,
-    });
+    headers.set(
+      "Cache-Control",
+      "private, no-transform"
+    );
+
+    return new Response(
+      object.body,
+      {
+        status: 206,
+        headers
+      }
+    );
   }
 
-  object = await env.MEDIA.get(row.object_key);
+  //
+  // NORMALE REQUEST - foto's / PDF / documenten
+  //
+  const object = await env.MEDIA.get(
+    row.object_key
+  );
 
   if (!object) {
-    return new Response("Bestand niet gevonden", { status: 404 });
+    return new Response(
+      "Bestand niet gevonden",
+      { status: 404 }
+    );
   }
 
   const headers = new Headers();
 
-  object.writeHttpMetadata(headers);
-
   headers.set(
     "Content-Type",
-    row.content_type || "application/octet-stream"
+    row.content_type ||
+      "application/octet-stream"
   );
 
-  headers.set("Content-Length", String(object.size));
-  headers.set("Accept-Ranges", "bytes");
-  headers.set("ETag", object.httpEtag);
+  headers.set(
+    "Content-Length",
+    String(size)
+  );
+
+  headers.set(
+    "Accept-Ranges",
+    "bytes"
+  );
 
   headers.set(
     "Content-Disposition",
-    `inline; filename*=UTF-8''${encodeURIComponent(row.file_name)}`
+    `inline; filename*=UTF-8''${encodeURIComponent(
+      row.file_name
+    )}`
   );
 
-  return new Response(object.body, {
-    status: 200,
-    headers,
-  });
+  headers.set(
+    "Cache-Control",
+    "private, no-transform"
+  );
+
+  return new Response(
+    object.body,
+    {
+      status: 200,
+      headers
+    }
+  );
 }
